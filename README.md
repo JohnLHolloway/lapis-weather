@@ -1,10 +1,28 @@
-# Weather
+# Weather for Lapis
 
-An ambient weather window for the **Lapis** handheld's own screen: 400x240,
-**1 bit per pixel**, reflective, no backlight. Not a web view — it opens a native
-app window and pushes one-bit frames at the rate the display daemon asks for.
+I wanted something I could leave on the desk and glance over at. When it’s foggy, I get the lake. When it snows, I get the pines. The screen has 400 × 240 pixels and each one is either black or white. The gray in the clouds is a pattern of dots.
 
-![the lake at noon](screenshots/stillpoint-noon-lake.png)
+![Nine seconds of the lake scene](screenshots/weather-loop.gif)
+
+[The original project notes](https://www.johnholloway.us/posts/lapis-2-what-i-plugged-in.html#section-3) · [Controls](#controls) · [Screen protocol](#screen-protocol)
+
+## Quick start
+
+On Lapis, use the `lapis` account. The renderer needs NumPy in the workspace Python 3.13 environment and the device’s own fonts. The live window also needs PyGObject (Gio), the display daemon and membership in `lapis-display-client`.
+
+```sh
+git clone https://github.com/JohnLHolloway/lapis-weather.git
+cd lapis-weather
+./run.sh --preview png --out /tmp/weather.png --scale 2
+```
+
+That writes one offline frame without opening a window. Use `--out` for the filename. The preview still needs the device fonts.
+
+**Before going live:** By default the app asks ipwho.is for an approximate location and saves a successful lookup to `config.json`. To skip that lookup, copy [config.example.json](config.example.json) to `config.json`, set `latitude` and `longitude`, and replace `home` with a nonempty place name. Choose `imperial` or `metric`. Live forecasts send the coordinates to Open-Meteo.
+
+Run `./run.sh` in the foreground or start on a particular view with `./run.sh --vista ridge`. For a managed session, replace `<id>` with the session ID:
+
+    lapis background run --session-id <id> --description "Weather" -- sh ./run.sh
 
 ## What it does
 
@@ -14,16 +32,16 @@ themselves. The moon rides the same path, lagged by its phase, and is drawn as a
 actual crescent or gibbous from the synodic month.
 
 **The weather changes the picture.** Live conditions come from
-[Open-Meteo](https://open-meteo.com) (no key, no account, no tracking): cloud
+[Open-Meteo](https://open-meteo.com) (no API key required): cloud
 cover thins or thickens the sky, rain falls as slanted dashes that flip polarity
 over dark and light ground, snow falls as single pixels, fog sits on the water,
 and cold precipitation turns to snow whatever the icon says.
 
 **The weather also chooses the view.** Snow brings you to the pines, fog to the
 lake, thunder to the ridge, a clear night to the high ground, a low sky and wind
-to the shore, a bright open day to the meadow. It only changes when the weather
-does — checked every minute, agreed twice, never sooner than five minutes apart.
-Pick a view by hand and it holds for twenty minutes.
+to the shore, a bright open day to the meadow.
+
+The app fetches weather every 15 minutes and keeps the last good reading if a request fails. In between, it checks the scene once a minute. It waits for the same choice twice and for more than 150 seconds in the current scene before switching. A fresh forecast can change the view sooner. Picking a view by hand doesn’t lock it for 20 minutes as described in the original post.
 
 **One-bit illustration.** Mountains and clouds get one-pixel contours so shapes
 read at a glance; gradients become ordered dither with a little fixed grain; type
@@ -43,8 +61,6 @@ cross now and then; the moon leaves a broken path on the water.
 | ![dusk ridge](screenshots/stillpoint-dusk-ridge.png) | ![night meadow](screenshots/stillpoint-night-meadow.png) |
 | dusk, under a low sky | night, clear over the meadow |
 
-![nine seconds of the lake](screenshots/weather-loop.gif)
-
 ## Controls
 
 | | |
@@ -55,42 +71,11 @@ cross now and then; the moon leaves a broken path on the water.
 | swipe up / down | a small card of details |
 | **B** | back to the system |
 
-## Running it
+## Screen protocol
 
-On a Lapis, with the device's own fonts and display daemon available:
+The app passes one end of a `SOCK_SEQPACKET` pair to `lapis-hwserviced` over D-Bus. It waits for a frame request, then sends a 56-byte LPFW header followed by 12,000 bytes of pixels. The daemon reports whether it presented or dropped the frame.
 
-    ./run.sh                  # start in the foreground
-    ./run.sh --vista ridge    # start on a particular view
-    ./run.sh --drift -6       # start six hours earlier (handy for previews)
-    ./run.sh --preview out.png --scale 3   # one frame offline, no D-Bus
-
-run.sh only puts the workspace numpy and the system Gio typelib on the path;
-there is no build step and nothing to install.
-
-To keep it running as a managed child:
-
-    lapis background run --session-id <id> --description "Weather" -- sh ./run.sh
-
-Location: copy config.example.json to config.json and set latitude, longitude and
-place, or leave place as "home" and the app will ask ipwho.is once for a rough
-location. Units are "imperial" or "metric".
-
-## How it talks to the screen
-
-The Lapis compositor (lapis-hwserviced) exposes an app-window manager. An app
-creates a SOCK_SEQPACKET pair, hands one end to the daemon over D-Bus, and then
-receives LPFW packets of 56-byte header plus 12 000 bytes of pixels (400x240,
-1 bit, MSB first, 50-byte stride). Frames are pull-based: the daemon sends a
-frame request, the app answers with a frame, the daemon reports presented or
-dropped. The wire protocol is documented on the device at
-/usr/share/lapis-hwserviced/app-window/protocol-v1.json.
-
-## The screen protocol
-
-If you want to write your own app for this panel, the field notes are in
-[lapis-app-window-notes](https://github.com/JohnLHolloway/lapis-app-window-notes):
-the D-Bus window manager, the LPFW wire format, the pull-based frame cycle, the
-device's font atlases, and a 150-line reference client.
+See [the protocol notes and Python example](https://github.com/JohnLHolloway/lapis-app-window-notes) or read `/usr/share/lapis-hwserviced/app-window/protocol-v1.json` on the device.
 
 ## Layout
 
@@ -105,8 +90,6 @@ device's font atlases, and a 150-line reference client.
 | review.py | blur a one-bit frame into the grey a human actually perceives |
 | cleanup.py | dev helper: stop stray instances |
 
-## Notes
+## License
 
-The renderer needs numpy; the window needs PyGObject (Gio) and the
-lapis-display-client group, which the device's lapis user already has. The fonts
-are the device's own assets and are read at runtime, not redistributed here.
+[MIT](LICENSE). The app reads the device’s font files at runtime. They aren’t included here.
